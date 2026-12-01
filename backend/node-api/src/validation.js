@@ -18,6 +18,14 @@ function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function validateMachineId(value, errors) {
+  const machineId = typeof value === 'string' ? value.trim() : '';
+  if (!machineId || machineId.length > 50) {
+    errors.push('machineId deve ser uma string de 1 a 50 caracteres');
+  }
+  return machineId;
+}
+
 function validateTelemetry(payload) {
   if (!isPlainObject(payload)) {
     return { ok: false, errors: ['payload deve ser um objeto'] };
@@ -25,10 +33,7 @@ function validateTelemetry(payload) {
 
   const errors = [];
 
-  const machineId = typeof payload.machineId === 'string' ? payload.machineId.trim() : '';
-  if (!machineId || machineId.length > 50) {
-    errors.push('machineId deve ser uma string de 1 a 50 caracteres');
-  }
+  const machineId = validateMachineId(payload.machineId, errors);
 
   const timestamp = payload.timestamp;
   if (typeof timestamp !== 'string' || Number.isNaN(Date.parse(timestamp))) {
@@ -113,10 +118,7 @@ function validateGatewayStatus(payload) {
   }
 
   const errors = [];
-  const machineId = typeof payload.machineId === 'string' ? payload.machineId.trim() : '';
-  if (!machineId || machineId.length > 50) {
-    errors.push('machineId deve ser uma string de 1 a 50 caracteres');
-  }
+  const machineId = validateMachineId(payload.machineId, errors);
   if (typeof payload.connected !== 'boolean') {
     errors.push('connected deve ser booleano');
   }

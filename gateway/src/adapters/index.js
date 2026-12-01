@@ -8,7 +8,13 @@ const { createSimulatorAdapter } = require('./simulator');
 function createAdapter(config) {
   switch (config.protocol) {
     case 'ads':
-      return createAdsAdapter({ ...config.ads, symbols: config.symbols });
+      return createAdsAdapter({
+        targetAmsNetId: config.ads.targetAmsNetId,
+        targetAdsPort: config.ads.targetAdsPort,
+        timeoutMs: config.ads.timeoutMs,
+        autoReconnect: config.ads.autoReconnect,
+        symbols: config.symbols,
+      });
     case 'opcua':
       return createOpcUaAdapter({ ...config.opcua, symbols: config.symbols });
     case 'modbus':

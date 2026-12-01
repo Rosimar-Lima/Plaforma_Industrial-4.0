@@ -134,6 +134,8 @@ function carregarApp(opcoes = {}) {
       '  const api = state.monitoring.stages.find((s) => s.id === "api");' +
       '  return { status: api.status, detalhe: api.detail };' +
       '};' +
+      '\nglobalThis.__pollSystemStatus = () => pollSystemStatus();' +
+      '\nglobalThis.__closeScheduled = () => state.shutdown.closeScheduled;' +
       '\nglobalThis.__eventoDetalhe = (detalhe) => {' +
       '  addMonitoringEvent("Teste", detalhe, "error");' +
       '  return el.monitoringEvents.innerHTML;' +
@@ -377,6 +379,46 @@ test('Falha no acionamento automático oferece o atalho manual', async () => {
   assert.equal(obter('shutdown-instruction').hidden, false);
   assert.equal(obter('shutdown-copy').hidden, false);
   assert.match(obter('shutdown-message').textContent, /ENCERRAR-PI40\.cmd/);
+});
+
+test('fecha o dashboard quando o atalho manual conclui o encerramento', async () => {
+  const { contexto, obter } = carregarApp({
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        action: 'Stop',
+        state: 'done',
+        updatedAt: new Date().toISOString(),
+        steps: [],
+        message: 'Encerramento concluído.',
+      }),
+    }),
+  });
+
+  await contexto.__pollSystemStatus();
+
+  assert.equal(contexto.__closeScheduled(), true);
+  assert.match(obter('shutdown-final').textContent, /Fechando esta página/);
+});
+
+test('ignora status concluído de um encerramento anterior ao abrir o dashboard', async () => {
+  const { contexto } = carregarApp({
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        action: 'Stop',
+        state: 'done',
+        updatedAt: '2020-01-01T00:00:00.000Z',
+        steps: [],
+      }),
+    }),
+  });
+
+  await contexto.__pollSystemStatus();
+
+  assert.equal(contexto.__closeScheduled(), false);
 });
 
 test('Estágio da API registra falha quando /health não responde', async () => {

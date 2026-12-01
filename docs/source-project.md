@@ -60,7 +60,9 @@ Estado: `bRunning`, `bSensorS1`, `bSensorS2`, `bBottlePositioned`,
 `bConveyorOn`, `bEvOn`, `bAtOn`, `nFillPercent`, `nBottlesFilled`,
 `nBottlesCapped`, `nProductionTotal`, `sPlcVersion`.
 
-Endereço ADS padrão: `39.90.64.65.1.1`, porta `851`, polling `200 ms`.
+Endereço ADS padrão registrado no projeto de origem: `39.90.64.65.1.1`, porta
+`851`, polling `200 ms`. A implantação atual da PI40 usa o AMS Net ID da VM
+TwinCAT/BSD (`39.73.228.205.1.1`), configurado no gateway.
 
 ### Regras de negócio relevantes
 
@@ -78,7 +80,7 @@ Endereço ADS padrão: `39.90.64.65.1.1`, porta `851`, polling `200 ms`.
 | `server.js` (ponte ADS/WebSocket) | `backend/node-api/` | Separar ingestão, regras e consultas em API REST. |
 | `src/state.js` (intertravamentos) | `backend/node-api/` | Regras de segurança e validação viram camada de domínio. |
 | `IHM/` (index + js + css) | `dashboard/frontend/` | Evoluir para dashboard com histórico e indicadores. |
-| `plc.config.json` | `gateway/plc.config.json` | Mapa de símbolos vira configuração do gateway. |
+| `plc.config.json` | `gateway/plc-properties.json` (`symbols`) | Mapa de símbolos integrado ao perfil do gateway. |
 | Testes `test/` | `backend/`, `simulator/` | Migrar/expandir testes. |
 | — | `database/` | Novo: PostgreSQL para telemetria e indicadores. |
 

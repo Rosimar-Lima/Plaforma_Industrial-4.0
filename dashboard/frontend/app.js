@@ -160,6 +160,7 @@ const state = {
     lineState: 'unknown',
     closeScheduled: false,
     startedAt: 0,
+    pageOpenedAt: 0,
     triggered: false,
   },
 };
@@ -857,7 +858,17 @@ async function pollSystemStatus() {
     if (body?.action !== 'Stop') return;
 
     const updatedAt = body.updatedAt ? Date.parse(body.updatedAt) : 0;
-    if (Number.isFinite(updatedAt) && updatedAt < state.shutdown.startedAt - 2000) return;
+    if (state.shutdown.status?.action !== 'Stop') {
+      if (
+        Number.isFinite(updatedAt) &&
+        updatedAt < state.shutdown.pageOpenedAt - 2000
+      ) {
+        return;
+      }
+      state.shutdown.startedAt = updatedAt || Date.now();
+    } else if (Number.isFinite(updatedAt) && updatedAt < state.shutdown.startedAt - 2000) {
+      return;
+    }
 
     state.shutdown.status = body;
     renderShutdown(body);
@@ -2057,6 +2068,8 @@ el.refresh.addEventListener('click', () => {
 });
 
 async function start() {
+  state.shutdown.pageOpenedAt = Date.now();
+  startSystemStatusPolling();
   renderMonitoringEvents();
   renderMonitoring();
   el.monitoringToggle.addEventListener('click', () => {

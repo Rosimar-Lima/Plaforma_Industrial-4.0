@@ -7,6 +7,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Client } = require('ads-client');
+const { loadConfig } = require('../src/config');
 
 function argumento(nome, padrao) {
   const indice = process.argv.indexOf(nome);
@@ -21,17 +22,24 @@ function valorDaLeitura(resultado) {
 }
 
 async function main() {
-  const ams = argumento('--ams', process.env.ADS_TARGET_AMS_NET_ID || '127.0.0.1.1.1');
-  const porta = Number(argumento('--port', process.env.ADS_TARGET_PORT || '851'));
-  const timeout = Number(argumento('--timeout', process.env.ADS_TIMEOUT_MS || '5000'));
-  const arquivoSimbolos = path.resolve(
-    argumento('--symbols', path.join(__dirname, '../plc.config.json'))
-  );
-  const configuracao = JSON.parse(fs.readFileSync(arquivoSimbolos, 'utf8'));
-  const simbolos = configuracao.symbols ?? configuracao;
+  const config = loadConfig();
+  const ams = argumento('--ams', config.ads.targetAmsNetId);
+  const porta = Number(argumento('--port', config.ads.targetAdsPort));
+  const timeout = Number(argumento('--timeout', config.ads.timeoutMs));
+  const overrideSymbolsFile = argumento('--symbols', null);
+  let simbolos = config.symbols;
+  let origemSimbolos = config.symbolsFile || config.propertiesFile;
+  if (overrideSymbolsFile) {
+    origemSimbolos = path.resolve(overrideSymbolsFile);
+    const configuracao = JSON.parse(fs.readFileSync(origemSimbolos, 'utf8'));
+    simbolos = configuracao.symbols ?? configuracao;
+  }
 
   console.log(`[diagnostico] alvo ADS ${ams}:${porta}`);
-  console.log(`[diagnostico] mapa ${arquivoSimbolos}`);
+  if (config.ads.routeIp) {
+    console.log(`[diagnostico] IP associado à rota ADS (referência): ${config.ads.routeIp}`);
+  }
+  console.log(`[diagnostico] mapa ${origemSimbolos}`);
 
   const client = new Client({
     targetAmsNetId: ams,

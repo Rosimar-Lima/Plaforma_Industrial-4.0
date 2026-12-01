@@ -1,7 +1,10 @@
 ﻿[CmdletBinding()]
 param(
     [ValidateSet('Start', 'Stop', 'Status')]
-    [string]$Action = 'Status'
+    [string]$Action = 'Status',
+
+    [string]$DockerPath,
+    [string]$DockerConfigPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,6 +14,16 @@ $statusPath = Join-Path $root 'dashboard\frontend\system-status.json'
 $installerPath = Join-Path $root 'gateway\scripts\install-service.ps1'
 $serviceId = 'PI40Gateway'
 $backendUrl = 'http://localhost:3000'
+$script:dockerPath = $DockerPath
+if ($DockerConfigPath) {
+    $script:dockerConfigPath = $DockerConfigPath
+}
+elseif ($env:DOCKER_CONFIG) {
+    $script:dockerConfigPath = $env:DOCKER_CONFIG
+}
+else {
+    $script:dockerConfigPath = Join-Path $env:USERPROFILE '.docker'
+}
 
 $script:status = [ordered]@{
     state     = 'idle'
@@ -35,6 +48,7 @@ function Test-Administrator {
 function Ensure-Administrator {
     if (Test-Administrator) { return }
 
+    $dockerPath = Get-DockerCommand
     # Os atalhos .cmd chamam este script sem elevação; o UAC aparece aqui.
     # -Wait/-PassThru evita que o atalho manual reporte sucesso antes de o
     # processo elevado terminar (ou antes de o operador responder ao UAC).
@@ -42,7 +56,9 @@ function Ensure-Administrator {
         '-NoProfile',
         '-ExecutionPolicy', 'Bypass',
         '-File', ('"' + $PSCommandPath + '"'),
-        '-Action', $Action
+        '-Action', $Action,
+        '-DockerPath', ('"' + $dockerPath + '"'),
+        '-DockerConfigPath', ('"' + $script:dockerConfigPath + '"')
     )
     exit $elevated.ExitCode
 }
@@ -87,21 +103,61 @@ function Set-Step {
 }
 
 function Get-DockerCommand {
+    if ($script:dockerPath) {
+        & $script:dockerPath --config $script:dockerConfigPath compose version 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { return $script:dockerPath }
+        throw "Docker CLI não encontrou o plugin Compose na configuração '$script:dockerConfigPath'."
+    }
+
+    $candidates = @()
     $command = Get-Command docker -ErrorAction SilentlyContinue
-    if ($command) { return $command.Source }
+    if ($command -and $command.Source) {
+        $candidates += $command.Source
+    }
 
     $fallback = 'C:\Program Files\Rancher Desktop\resources\resources\win32\bin\docker.exe'
-    if (Test-Path -LiteralPath $fallback) { return $fallback }
-    throw 'Docker CLI não encontrado. Abra o Rancher Desktop ou ajuste o PATH.'
+    if (($candidates -notcontains $fallback) -and (Test-Path -LiteralPath $fallback)) {
+        $candidates += $fallback
+    }
+
+    foreach ($candidate in $candidates) {
+        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        & $candidate --config $script:dockerConfigPath compose version 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            $script:dockerPath = $candidate
+            return $candidate
+        }
+    }
+
+    throw 'Docker CLI com suporte a "docker compose" não encontrado. Abra o Rancher Desktop ou ajuste o PATH.'
+}
+
+function Wait-DockerReady {
+    param([string]$DockerPath, [int]$Attempts = 60, [int]$DelaySeconds = 2)
+
+    $announced = $false
+    for ($i = 0; $i -lt $Attempts; $i++) {
+        & $DockerPath --config $script:dockerConfigPath info --format '{{.ServerVersion}}' 2>$null | Out-Null
+        if ($LASTEXITCODE -eq 0) { return }
+
+        if (-not $announced) {
+            Write-Host 'Aguardando o daemon Docker do Rancher Desktop...'
+            $announced = $true
+        }
+        Start-Sleep -Seconds $DelaySeconds
+    }
+
+    throw "O daemon Docker não respondeu após $($Attempts * $DelaySeconds) segundos. Abra o Rancher Desktop e aguarde o runtime ficar pronto."
 }
 
 function Invoke-Docker {
     param([string[]]$DockerArguments)
 
     $docker = Get-DockerCommand
+    Wait-DockerReady -DockerPath $docker
     Push-Location $root
     try {
-        & $docker @DockerArguments
+        & $docker --config $script:dockerConfigPath @DockerArguments
         if ($LASTEXITCODE -ne 0) {
             throw "docker $($DockerArguments -join ' ') falhou com código $LASTEXITCODE."
         }
@@ -109,14 +165,6 @@ function Invoke-Docker {
     finally {
         Pop-Location
     }
-}
-
-function Get-ComposeRunningServices {
-    # Usa Invoke-Docker para garantir o diretório do Compose e a checagem do
-    # LASTEXITCODE, mesmo quando o script é chamado por caminho absoluto.
-    return ((Invoke-Docker -DockerArguments @(
-        'compose', 'ps', '--status', 'running', '--services'
-    )) | Out-String).Trim()
 }
 
 function Test-HttpOk {
@@ -182,6 +230,7 @@ switch ($Action) {
         )
 
         $current = 'dashboard'
+        $persistenceWarning = $null
         try {
             Set-Step $current 'done' 'Dashboard pausado e stream fechado.'
 
@@ -196,26 +245,48 @@ switch ($Action) {
             $current = 'persistence'
             Set-Step $current 'active' 'Consultando o banco...'
             Start-Sleep -Seconds 2
-            $servicosAtivos = Get-ComposeRunningServices
-            if ($servicosAtivos -match 'postgres') {
-                # As credenciais vêm do próprio container, não de literal no script.
+            try {
+                $databaseSettings = @(((Invoke-Docker -DockerArguments @(
+                    'compose', 'exec', '-T', 'postgres', 'printenv', 'POSTGRES_USER', 'POSTGRES_DB'
+                )) | Out-String).Trim() -split '\r?\n' | ForEach-Object { $_.Trim() })
+                if ($databaseSettings.Count -ne 2 -or -not $databaseSettings[0] -or -not $databaseSettings[1]) {
+                    throw 'Não foi possível obter POSTGRES_USER e POSTGRES_DB do container.'
+                }
+
                 $samples = ((Invoke-Docker -DockerArguments @(
-                    'compose', 'exec', '-T', 'postgres', 'sh', '-c',
-                    'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tAc "SELECT count(*) FROM telemetry;"'
+                    'compose', 'exec', '-T', 'postgres', 'psql',
+                    '-U', $databaseSettings[0], '-d', $databaseSettings[1],
+                    '-tAc', 'SELECT count(*) FROM telemetry;'
                 )) | Out-String).Trim()
+                if ($samples -notmatch '^\d+$') {
+                    throw "A consulta retornou uma contagem inválida: '$samples'."
+                }
                 Set-Step $current 'done' "$samples amostras persistidas no PostgreSQL."
             }
-            else {
-                # Reexecução do Stop: a contagem já foi feita na primeira passada.
-                Set-Step $current 'done' 'PostgreSQL já estava parado; contagem registrada na execução anterior.'
+            catch {
+                $persistenceWarning = $_.Exception.Message
+                $detail = "Contagem indisponível; o volume será preservado pelo docker compose stop. Motivo: $persistenceWarning"
+                Write-Warning $detail
+                Set-Step $current 'done' $detail
             }
 
             $current = 'containers'
             Set-Step $current 'active' 'Parando backend, PostgreSQL e simulador...'
-            Invoke-Docker -DockerArguments @('compose', 'stop')
-            $running = Get-ComposeRunningServices
-            if ($running) {
-                throw "Containers ainda ativos: $running"
+            $containersStopped = $false
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                try {
+                    Invoke-Docker -DockerArguments @('compose', 'stop')
+                    $containersStopped = $true
+                    break
+                }
+                catch {
+                    if ($attempt -eq 3) { throw }
+                    Write-Warning "docker compose stop falhou (tentativa $attempt de 3): $($_.Exception.Message)"
+                    Start-Sleep -Seconds 2
+                }
+            }
+            if (-not $containersStopped) {
+                throw 'Não foi possível parar os containers após três tentativas.'
             }
             Set-Step $current 'done' 'Todos os containers parados; volume do banco preservado.'
 
@@ -229,7 +300,11 @@ switch ($Action) {
                 throw "Processos da PI40 ainda ativos: $nomes"
             }
             Set-Step $current 'done' 'Nenhum processo da PI40 em execução. Não use docker compose down -v.'
-            Write-Status -State 'done' -Message 'Encerramento seguro concluído.'
+            $message = 'Encerramento seguro concluído.'
+            if ($persistenceWarning) {
+                $message += " Aviso: a contagem de amostras não foi confirmada: $persistenceWarning"
+            }
+            Write-Status -State 'done' -Message $message
             Write-Host 'PI40 encerrada com segurança. É seguro desligar o computador.'
         }
         catch {
@@ -298,8 +373,7 @@ switch ($Action) {
                 Write-Status -State 'error' -Message 'PI40 no ar; a linha ainda não está respondendo.'
             }
 
-            Start-Process 'http://localhost:3000/?boot=1'
-            Write-Host 'PI40 iniciada. Tela de inicialização: http://localhost:3000/?boot=1'
+            Write-Host 'Inicialização da PI40 concluída.'
         }
         catch {
             Set-Step $current 'error' $_.Exception.Message

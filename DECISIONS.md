@@ -580,8 +580,8 @@ de origem também possui símbolos de comando (`bCmdStart`, `bCmdStop`,
 `bCmdReset`), que não fazem parte da responsabilidade da plataforma conforme a
 ADR-002.
 
-A conexão confirmada para o ensaio é `39.90.64.65.1.1:851`, com o gateway
-executando no mesmo host do TwinCAT. O `ads-client` devolve o resultado de
+A conexão confirmada para o ensaio é `39.73.228.205.1.1:851`, com o PLC TwinCAT/BSD
+na VM e o gateway executando no host Windows, com rota ADS configurada. O `ads-client` devolve o resultado de
 `readValue()` como `{ value, rawValue, dataType, symbol }`; usar esse objeto
 diretamente zerava a telemetria no mapeamento da PI40.
 
@@ -766,7 +766,7 @@ telemetria para mostrar.
 O gateway ADS rodava como processo destacado no host. Após um reinício da
 máquina, a telemetria real parava e o dashboard passava a `Sem comunicação` até
 alguém iniciar o processo manualmente. A rota ADS estática para
-`39.90.64.65.1.1` vive no router do TwinCAT instalado no Windows, então mover o
+`39.73.228.205.1.1` vive no router do TwinCAT instalado no Windows, então mover o
 gateway para um container Linux do Compose exigiria recriar essa rota e mudar a
 forma de conexão, sem ganho operacional neste cenário.
 
@@ -932,11 +932,19 @@ backend roda em um container Linux, sem acesso direto ao PowerShell do host.
   manual alternativo, útil se o agente estiver indisponível. O de encerramento
   usa `scripts/encerrar-pi40.ps1` e aplica a mesma regra do botão: consulta o
   heartbeat e só dispara o Stop com a linha `offline`.
+- `INICIAR-PI40.cmd` abre o dashboard em uma janela de aplicativo do Edge com
+  perfil isolado. O encerramento manual valida o PID, o executável e o perfil
+  registrados antes de solicitar o fechamento dessa janela; nenhuma outra aba
+  ou janela do navegador é encerrada.
+- O dashboard consulta `/api/system/status` enquanto está aberto. Isso permite
+  acompanhar um encerramento iniciado pelo atalho manual; ao detectar a
+  conclusão (ou a parada do backend após a etapa de containers), ele fecha a
+  própria página sem encerrar janelas ou abas não relacionadas.
 - O encerramento usa `docker compose stop` para **todos** os serviços (backend,
   PostgreSQL e simulador), nunca `down -v`. Antes de parar os containers, o
   script conta as amostras persistidas; depois, verifica se sobrou algum processo
-  da PI40. Não há escrita no CLP. Ao concluir, o dashboard tenta fechar a aba e,
-  se o navegador bloquear `window.close()`, substitui a página por `about:blank`.
+  da PI40. Não há escrita no CLP. Ao concluir pelo atalho manual, o script fecha
+  a janela dedicada do dashboard após confirmar que o Stop terminou com sucesso.
 - Como o backend é parado no penúltimo passo, o dashboard infere a conclusão
   quando o endpoint deixa de responder logo após a etapa `containers` ficar
   ativa; a validação final de containers parados é feita pelo próprio script.
@@ -1197,6 +1205,41 @@ terminar.
   scripts passam no parser do PowerShell 5.1.
 - Stop/Start reais não foram executados durante a refatoração: o host tem
   telemetria real e o gateway ADS permanece somente leitura.
+
+---
+
+# ADR-034 — Perfil de propriedades do PLC para o gateway
+
+**Status:** Aceita
+
+**Contexto:**
+
+O destino ADS e os dados de execução do gateway estavam duplicados entre
+`src/config.js`, `.env.example` e o XML do serviço Windows. Ao trocar de PLC,
+era fácil atualizar o AMS Net ID em um ponto e manter um valor antigo em outro.
+
+**Decisão:**
+
+- Centralizar protocolo, máquina, backend, polling, mapa de símbolos e parâmetros
+  ADS em `gateway/plc-properties.json`.
+- Manter o mapa de símbolos dentro da propriedade `symbols` do mesmo perfil,
+  removendo a necessidade do arquivo separado `gateway/plc.config.json`.
+- O gateway e o serviço Windows carregam o mesmo perfil; o XML aponta para o
+  arquivo, sem duplicar o AMS Net ID.
+- Manter variáveis de ambiente como overrides explícitos para testes e execução
+  manual; `GATEWAY_SYMBOLS_FILE` continua disponível para mapas alternativos.
+- Registrar o IP da rota ADS como referência operacional. O `ads-client` usa o
+  AMS Net ID; a associação Net ID → IP continua configurada no TwinCAT ADS Router.
+
+**Consequências:**
+
+- Para outro PLC TwinCAT, o operador atualiza o perfil e a rota ADS no host; o
+  backend permanece inalterado se o contrato e os símbolos forem compatíveis.
+- Um PLC com símbolos, tipos, runtime port ou código de máquina diferentes pode
+  exigir ajustes no mapa ou nas propriedades correspondentes.
+- A integração continua somente leitura.
+- Esta decisão substitui a separação do mapa de símbolos registrada nas ADRs
+  anteriores do gateway.
 - Detalhes não aplicados nesta rodada (OpenAPI, diagramas, ambiente de CI)
   estão registrados em `docs/audit-refactor-2026-11.md`.
 

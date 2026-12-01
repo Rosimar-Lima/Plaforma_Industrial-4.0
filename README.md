@@ -27,6 +27,7 @@ O projeto foi concebido para funcionar tanto com equipamentos reais quanto com s
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Visão arquitetural. |
 | [DECISIONS.md](DECISIONS.md) | Registro de decisões de arquitetura (ADR). |
 | [docs/source-project.md](docs/source-project.md) | Projeto de origem e mapa de migração. |
+| [docs/twincat-ads-profile.md](docs/twincat-ads-profile.md) | Propriedades para conectar ou trocar um PLC TwinCAT via ADS. |
 | [docs/openapi.yaml](docs/openapi.yaml) | Contrato da API (OpenAPI 3). |
 | [docs/acceptance-test.md](docs/acceptance-test.md) | Roteiro de aceitação do MVP. |
 | [gateway/README.md](gateway/README.md) | Gateway industrial (ADS, OPC-UA, Modbus TCP). |
@@ -57,8 +58,15 @@ API, stream, gateway, CLP, telemetria e banco. Quando todas as verificações
 passam, o painel é aberto automaticamente, sem precisar clicar. Se a comunicação
 com o CLP falhar, a tela mostra o que conferir (PLC conectado no TwinCAT XAE e
 runtime em `Run`) e oferece entrar em modo limitado. O atalho
-`INICIAR-PI40.cmd` abre `http://localhost:3000/?boot=1` para forçar a tela de
-abertura; um `F5` no mesmo dia volta direto ao painel.
+`INICIAR-PI40.cmd` abre `http://localhost:3000/?boot=1` em uma janela dedicada
+do Microsoft Edge para forçar a tela de abertura; um `F5` no mesmo dia volta
+direto ao painel. A janela é aberta assim que `/health` responde, enquanto o
+atalho continua aguardando a leitura do gateway. Se o daemon do Rancher Desktop
+ainda estiver iniciando, o atalho aguarda até 2 minutos antes de reportar falha.
+A janela dedicada permite que `ENCERRAR-PI40.cmd` a feche ao
+terminar, sem fechar outras abas ou janelas do navegador.
+Use essa janela aberta pelo atalho para o fechamento automático; uma aba do
+dashboard aberta manualmente no navegador não pode ser fechada por outro comando.
 
 As verificações continuam sendo feitas assim que os serviços respondem; a
 apresentação é revelada de cerca de 1 em 1 segundo e a tela fica visível por no
@@ -77,12 +85,16 @@ verificando a cada 2 s; basta desligar a linha, sem clicar de novo. Ao liberar, 
 tela pausa o dashboard, fecha o SSE e aciona o encerramento diretamente: o
 backend escreve o pedido em `runtime/system-command.json` (bind mount
 compartilhado com o host) e o gateway, rodando como serviço Windows elevado,
-dispara `scripts/pi40-dia.ps1 -Action Stop`. O script para o gateway e todos os
-containers (`docker compose stop` — nunca `down -v`, para preservar o volume do
-banco), confere as amostras persistidas e verifica se sobrou algum processo da
-PI40. Nenhum comando é escrito no CLP. Ao concluir, a página
-`http://localhost:3000/` é fechada automaticamente. O progresso pode ser
-acompanhado em `GET /api/system/status`.
+dispara `scripts/pi40-dia.ps1 -Action Stop`. O script para o gateway, tenta
+conferir as amostras persistidas e então para todos os containers (`docker
+compose stop` — nunca `down -v`, para preservar o volume do banco). Se a
+consulta da contagem falhar, registra um aviso e ainda tenta parar os
+containers. Por fim, verifica se sobrou algum processo da PI40. Nenhum comando
+é escrito no CLP. Ao concluir, a página
+`http://localhost:3000/` é fechada automaticamente. Se o encerramento for
+iniciado por `ENCERRAR-PI40.cmd`, o dashboard aberto acompanha o status local e
+também fecha ao concluir. O progresso pode ser acompanhado em
+`GET /api/system/status`.
 
 Nenhuma porta é aberta para essa ponte: o container e o host trocam apenas o
 arquivo em `runtime/`. O pedido carrega o token `SYSTEM_CONTROL_TOKEN`, o mesmo
@@ -94,11 +106,12 @@ manual. Esse atalho usa `scripts/encerrar-pi40.ps1`, que consulta o heartbeat e
 só dispara o Stop quando a linha está `offline`; com a linha apenas parada ele
 bloqueia e orienta desligá-la fisicamente.
 
-Para começar o dia, execute `INICIAR-PI40.cmd` (ou
-`powershell -File scripts\pi40-dia.ps1 -Action Start`): ele sobe backend e
-PostgreSQL, aguarda `/health`, inicia o serviço `PI40Gateway` e espera o
-heartbeat e a telemetria de `Linha-01`. O simulador do Compose permanece parado
-enquanto o gateway real estiver ativo.
+Para começar o dia, execute `INICIAR-PI40.cmd`: ele sobe backend e PostgreSQL,
+aguarda `/health`, inicia o serviço `PI40Gateway`, espera o heartbeat e a
+telemetria de `Linha-01` e abre a janela dedicada do dashboard. O comando direto
+`powershell -File scripts\pi40-dia.ps1 -Action Start` inicia os serviços sem
+abrir o dashboard. O simulador do Compose permanece parado enquanto o gateway
+real estiver ativo.
 
 Unidades produzidas enquanto a PI40 estiver encerrada não são recuperadas por
 ADS depois — por isso a linha física precisa estar desligada antes do

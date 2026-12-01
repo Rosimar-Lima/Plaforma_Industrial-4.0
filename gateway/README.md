@@ -7,15 +7,16 @@ Substitui o simulador na Fase 4, sem alterar backend nem dashboard.
 
 ## Protocolos
 
-| Protocolo | `INDUSTRIAL_PROTOCOL` | Dependência opcional |
+| Protocolo | Propriedade `protocol` | Dependência opcional |
 | --- | --- | --- |
 | TwinCAT ADS | `ads` | `ads-client` |
 | OPC-UA | `opcua` | `node-opcua` |
 | Modbus TCP | `modbus` | `modbus-serial` |
 | Simulador local | `simulator` | — |
 
-As dependências de protocolo são `optionalDependencies`: instale apenas as que
-forem usadas. O adaptador `simulator` permite validar o fluxo sem hardware.
+As dependências de protocolo são `optionalDependencies`. O perfil padrão é
+`gateway/plc-properties.json`; o adaptador `simulator` pode ser selecionado por
+variável de ambiente para testes sem hardware.
 
 ## Executar
 
@@ -60,11 +61,14 @@ Get-Content .\service\logs\PI40-Gateway.out.log -Tail 50
 Get-Content .\service\logs\PI40-Gateway.err.log -Tail 50
 ```
 
-A configuração do serviço está em `gateway/service/PI40-Gateway.xml`. Edite os
-elementos `<env>` para trocar protocolo, AMS NetId ou URL do backend e rode
-`-Action Install` novamente. As variáveis do serviço têm prioridade sobre um
-eventual `gateway/.env`: para desenvolvimento local, use `npm start`, sem o
-serviço. O `<executable>` assume Node.js em `C:\Program Files\nodejs\node.exe`;
+A configuração da linha fica em `gateway/plc-properties.json`; ela é carregada
+tanto pelo serviço quanto por `npm start`. Altere esse arquivo para trocar PLC,
+AMS Net ID, IP de referência da rota, porta ADS ou mapa de símbolos. O IP é uma
+referência para configurar/verificar a rota no TwinCAT Router do host; o cliente
+ADS conecta pelo AMS Net ID. Variáveis de ambiente explícitas podem sobrescrever
+o perfil. O serviço aponta para o arquivo em
+`gateway/service/PI40-Gateway.xml`, então mudanças no perfil não exigem
+reinstalação. O `<executable>` assume Node.js em `C:\Program Files\nodejs\node.exe`;
 ajuste esse caminho no XML se a instalação for diferente.
 
 Com o gateway ADS ativo, mantenha o serviço `simulator` do Compose parado para
@@ -72,27 +76,23 @@ não publicar telemetria sintética na mesma máquina.
 
 ## Configuração
 
-| Variável | Padrão | Descrição |
-| --- | --- | --- |
-| `INDUSTRIAL_PROTOCOL` | `ads` | `ads`, `opcua`, `modbus` ou `simulator`. |
-| `GATEWAY_MACHINE_ID` | `Linha-01` | Código da máquina no backend. |
-| `GATEWAY_POLL_MS` | `1000` | Intervalo de leitura (mínimo 100 ms). |
-| `BACKEND_URL` | `http://localhost:3000` | URL do backend. |
-| `PLC_VERSION` | — | Versão usada quando o PLC não expõe `plcVersion`. |
-| `GATEWAY_SYMBOLS_FILE` | `gateway/plc.config.json` | Mapa de símbolos ADS/OPC-UA. |
-| `MODBUS_SYMBOLS_FILE` | `gateway/modbus.config.json` | Mapa de registradores Modbus. |
+O arquivo `plc-properties.json` concentra o protocolo, máquina, URL do backend,
+intervalo de polling, mapa e propriedades de conexão ADS. `GATEWAY_PROPERTIES_FILE`
+permite selecionar outro perfil; as variáveis de ambiente documentadas abaixo
+continuam disponíveis como overrides.
 
 ### ADS
 
-| Variável | Padrão |
+| Propriedade | Valor atual |
 | --- | --- |
-| `ADS_TARGET_AMS_NET_ID` | `39.90.64.65.1.1` |
-| `ADS_TARGET_PORT` | `851` |
-| `ADS_TIMEOUT_MS` | `5000` |
-| `ADS_AUTO_RECONNECT` | `true` |
+| `ads.targetAmsNetId` | `39.73.228.205.1.1` |
+| `ads.routeIp` | `192.168.56.118` (referência da rota) |
+| `ads.targetAdsPort` | `851` |
+| `ads.timeoutMs` | `5000` |
+| `ads.autoReconnect` | `false` |
 
-O mapa padrão (`plc.config.json`) usa os símbolos `GVL_HMI.*` do projeto
-original. O campo `step` é opcional: se o PLC expuser a etapa (recomendado,
+O mapa `symbols` em `plc-properties.json` usa os símbolos `GVL_HMI.*` do
+projeto original. O campo `step` é opcional: se o PLC expuser a etapa (recomendado,
 ex.: `GVL_HMI.nStep`), adicione ao mapa; caso contrário o gateway a estima pelos
 sinais de esteira, sensores e envase.
 
@@ -103,16 +103,17 @@ nem chamar o backend:
 
 ```powershell
 npm install
-npm run diagnostico -- --ams 39.90.64.65.1.1 --port 851 --timeout 5000
+npm run diagnostico
 ```
 
 O script `gateway/scripts/diagnostico-ads.js` conecta pelo router ADS local, lê o
-runtime (`readPlcRuntimeState`), carrega o cache de símbolos/tipos e imprime o
-valor de cada símbolo do mapa configurado. Use `--symbols` para testar outro
-arquivo de mapa.
+perfil de `plc-properties.json`, lê o runtime (`readPlcRuntimeState`), carrega o
+cache de símbolos/tipos e imprime o valor de cada símbolo do mapa configurado.
+Use `--ams`, `--port`, `--timeout` ou `--symbols` para sobrescrever valores em
+um diagnóstico pontual.
 
-O AMS Net ID `39.90.64.65.1.1` é uma rota ADS estática configurada no host; ele
-não deve ser usado como endereço IP (`ping 39.90.64.65` falha). Em caso de
+O AMS Net ID `39.73.228.205.1.1` é uma rota ADS estática configurada no host; ele
+não deve ser usado como endereço IP. Em caso de
 falha com `readTcSystemState(): Reading TwinCAT system state failed`, confira
 no TwinCAT XAE se o PLC está conectado/ativado e se o runtime está em `Run` —
 um PLC desconectado no XAE produz exatamente esse erro.
@@ -127,7 +128,8 @@ um PLC desconectado no XAE produz exatamente esse erro.
 | `OPCUA_SECURITY_MODE` | `None` |
 | `OPCUA_SECURITY_POLICY` | `None` |
 
-Use `GATEWAY_SYMBOLS_FILE` com NodeIds no lugar dos nomes ADS:
+Para um mapa alternativo, `GATEWAY_SYMBOLS_FILE` pode apontar para um JSON com
+NodeIds no lugar dos nomes ADS:
 
 ```json
 {

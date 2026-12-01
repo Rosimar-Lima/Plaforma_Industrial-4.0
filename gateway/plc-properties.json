@@ -1,4 +1,8 @@
 {
+  "protocol": "ads",
+  "machineId": "Linha-01",
+  "backendUrl": "http://localhost:3000",
+  "pollMs": 1000,
   "symbols": {
     "running": "GVL_HMI.bRunning",
     "sensorS1": "GVL_HMI.bSensorS1",
@@ -14,5 +18,12 @@
     "capped": "GVL_HMI.nBottlesCapped",
     "total": "GVL_HMI.nProductionTotal",
     "plcVersion": "GVL_HMI.sPlcVersion"
+  },
+  "ads": {
+    "targetAmsNetId": "39.73.228.205.1.1",
+    "routeIp": "192.168.56.118",
+    "targetAdsPort": 851,
+    "timeoutMs": 5000,
+    "autoReconnect": false
   }
 }

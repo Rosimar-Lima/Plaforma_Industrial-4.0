@@ -28,6 +28,13 @@ function parseDate(value) {
   return date.toISOString();
 }
 
+function parseDateRange(query) {
+  const from = parseDate(query.from);
+  const to = parseDate(query.to);
+  if ((query.from && from === null) || (query.to && to === null)) return null;
+  return { from, to };
+}
+
 function parsePositiveId(value, errorCode, res) {
   const id = Number(value);
   if (!Number.isInteger(id) || id < 1) {
@@ -185,12 +192,12 @@ function createApp({
     const machineId = parsePositiveId(req.params.id, 'invalid_machine_id', res);
     if (machineId === null) return;
 
-    const from = parseDate(req.query.from);
-    const to = parseDate(req.query.to);
-    if ((req.query.from && from === null) || (req.query.to && to === null)) {
+    const period = parseDateRange(req.query);
+    if (period === null) {
       res.status(400).json({ error: 'invalid_period' });
       return;
     }
+    const { from, to } = period;
 
     const limit = parseLimit(req.query.limit);
     if (limit === null) {
@@ -206,12 +213,12 @@ function createApp({
     const machineId = parsePositiveId(req.params.id, 'invalid_machine_id', res);
     if (machineId === null) return;
 
-    const from = parseDate(req.query.from);
-    const to = parseDate(req.query.to);
-    if ((req.query.from && from === null) || (req.query.to && to === null)) {
+    const period = parseDateRange(req.query);
+    if (period === null) {
       res.status(400).json({ error: 'invalid_period' });
       return;
     }
+    const { from, to } = period;
 
     let nominal = nominalCapacityPerHour;
     if (req.query.nominalCapacityPerHour !== undefined) {
@@ -249,12 +256,12 @@ function createApp({
       return;
     }
 
-    const from = parseDate(req.query.from);
-    const to = parseDate(req.query.to);
-    if ((req.query.from && from === null) || (req.query.to && to === null)) {
+    const period = parseDateRange(req.query);
+    if (period === null) {
       res.status(400).json({ error: 'invalid_period' });
       return;
     }
+    const { from, to } = period;
 
     const toMs = to ? Date.parse(to) : Date.now();
     const fromMs = from ? Date.parse(from) : toMs - 24 * 3600000;

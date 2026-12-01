@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const path = require('node:path');
 
 const { loadConfig } = require('../src/config');
 
@@ -14,7 +15,20 @@ test('carrega configuração padrão (ADS)', () => {
   assert.equal(config.backendUrl, 'http://localhost:3000');
   assert.equal(config.symbols.running, 'GVL_HMI.bRunning');
   assert.equal(config.ads.targetAdsPort, 851);
-  assert.equal(config.ads.targetAmsNetId, '39.90.64.65.1.1');
+  assert.equal(config.ads.targetAmsNetId, '39.73.228.205.1.1');
+  assert.equal(config.ads.routeIp, '192.168.56.118');
+  assert.equal(config.ads.autoReconnect, false);
+  assert.equal(config.symbolsFile, null);
+  assert.equal(config.symbols.filled, 'GVL_HMI.nBottlesFilled');
+});
+
+test('aceita um arquivo externo para sobrescrever o mapa do perfil', () => {
+  const config = loadConfig({
+    GATEWAY_SYMBOLS_FILE: path.resolve(__dirname, '../plc-properties.json'),
+  });
+
+  assert.equal(config.symbols.running, 'GVL_HMI.bRunning');
+  assert.equal(config.symbolsFile, path.resolve(__dirname, '../plc-properties.json'));
 });
 
 test('aceita overrides por ambiente', () => {
@@ -23,6 +37,7 @@ test('aceita overrides por ambiente', () => {
     GATEWAY_MACHINE_ID: 'linha-02',
     GATEWAY_POLL_MS: '500',
     BACKEND_URL: 'http://backend:3000',
+    ADS_TARGET_AMS_NET_ID: '39.1.2.3.4.5',
     SIMULATOR_AUTO_START: 'false',
   });
 
@@ -30,6 +45,7 @@ test('aceita overrides por ambiente', () => {
   assert.equal(config.machineId, 'linha-02');
   assert.equal(config.pollMs, 500);
   assert.equal(config.backendUrl, 'http://backend:3000');
+  assert.equal(config.ads.targetAmsNetId, '39.1.2.3.4.5');
   assert.equal(config.simulator.autoStart, false);
 });
 

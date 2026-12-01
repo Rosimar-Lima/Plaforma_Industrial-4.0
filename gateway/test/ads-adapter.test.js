@@ -90,7 +90,7 @@ test('readTags devolve escalares quando o ADS responde com objeto de leitura', a
   });
 
   const adapter = createAdsAdapter({
-    targetAmsNetId: '39.90.64.65.1.1',
+    targetAmsNetId: '39.73.228.205.1.1',
     targetAdsPort: 851,
     symbols,
     clientFactory: fake.Client,
@@ -107,7 +107,7 @@ test('readTags devolve escalares quando o ADS responde com objeto de leitura', a
   });
   assert.deepEqual(fake.getInstance().reads, Object.values(symbols));
   assert.deepEqual(fake.getInstance().cacheCalls, ['symbols', 'dataTypes']);
-  assert.equal(fake.getInstance().options.targetAmsNetId, '39.90.64.65.1.1');
+  assert.equal(fake.getInstance().options.targetAmsNetId, '39.73.228.205.1.1');
   assert.equal(fake.getInstance().options.targetAdsPort, 851);
 
   await adapter.close();

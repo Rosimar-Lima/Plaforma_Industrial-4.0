@@ -124,6 +124,16 @@ test('aceita status sem campos opcionais', () => {
   assert.equal(result.value.failures, 0);
 });
 
+test('normaliza machineId da telemetria e do status do gateway do mesmo modo', () => {
+  const telemetry = validPayload();
+  telemetry.machineId = ' Linha-01 ';
+  const status = validStatus();
+  status.machineId = ' Linha-01 ';
+
+  assert.equal(validateTelemetry(telemetry).value.machineId, 'Linha-01');
+  assert.equal(validateGatewayStatus(status).value.machineId, 'Linha-01');
+});
+
 test('aceita running nulo quando a leitura do CLP falha', () => {
   const status = validStatus();
   status.connected = false;

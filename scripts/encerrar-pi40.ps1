@@ -30,4 +30,29 @@ if ($connection.state -ne 'offline') {
 Write-Host 'Linha desligada confirmada. Encerrando a PI40...'
 $script = Join-Path $root 'scripts\pi40-dia.ps1'
 & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Action Stop
-exit $LASTEXITCODE
+$stopExitCode = $LASTEXITCODE
+
+if ($stopExitCode -eq 0) {
+    $closeDashboard = Join-Path $root 'scripts\fechar-dashboard.ps1'
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $closeDashboard
+}
+else {
+    $statusPath = Join-Path $root 'dashboard\frontend\system-status.json'
+    if (Test-Path -LiteralPath $statusPath) {
+        try {
+            $status = Get-Content -LiteralPath $statusPath -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($status.message) {
+                Write-Host "Falha no encerramento: $($status.message)"
+            }
+            $failedStep = $status.steps | Where-Object { $_.status -eq 'error' } | Select-Object -First 1
+            if ($failedStep) {
+                Write-Host "Etapa: $($failedStep.label) — $($failedStep.detail)"
+            }
+        }
+        catch {
+            Write-Warning "Não foi possível ler o detalhe do encerramento em '$statusPath': $($_.Exception.Message)"
+        }
+    }
+}
+
+exit $stopExitCode

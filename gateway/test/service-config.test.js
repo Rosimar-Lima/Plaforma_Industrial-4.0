@@ -32,24 +32,12 @@ test('serviço inicia com o Windows e reinicia após falha', () => {
   assert.match(xml, /<log mode="roll-by-size">/);
 });
 
-test('configuração de produção do ADS está explícita no serviço', () => {
+test('serviço carrega o perfil central de propriedades do PLC', () => {
   const xml = read(configPath);
-  const expected = {
-    INDUSTRIAL_PROTOCOL: 'ads',
-    BACKEND_URL: 'http://localhost:3000',
-    GATEWAY_MACHINE_ID: 'Linha-01',
-    GATEWAY_POLL_MS: '1000',
-    ADS_TARGET_AMS_NET_ID: '39.90.64.65.1.1',
-    ADS_TARGET_PORT: '851',
-    ADS_AUTO_RECONNECT: 'false',
-  };
-
-  for (const [name, value] of Object.entries(expected)) {
-    assert.ok(
-      xml.includes(`<env name="${name}" value="${value}"/>`),
-      `variável ${name} ausente ou incorreta no serviço`
-    );
-  }
+  assert.ok(
+    xml.includes('<env name="GATEWAY_PROPERTIES_FILE" value="%BASE%\\..\\plc-properties.json"/>')
+  );
+  assert.doesNotMatch(xml, /<env name="ADS_TARGET_AMS_NET_ID"/);
 });
 
 test('instalador exige administrador e fixa o hash do WinSW', () => {
